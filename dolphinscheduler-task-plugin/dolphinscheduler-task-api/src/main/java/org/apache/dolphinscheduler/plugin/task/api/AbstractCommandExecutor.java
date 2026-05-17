@@ -25,15 +25,18 @@ import static org.apache.dolphinscheduler.plugin.task.api.TaskConstants.EXIT_COD
 import org.apache.dolphinscheduler.common.thread.ThreadUtils;
 import org.apache.dolphinscheduler.common.utils.OSUtils;
 import org.apache.dolphinscheduler.plugin.task.api.enums.TaskExecutionStatus;
+import org.apache.dolphinscheduler.plugin.task.api.model.Property;
 import org.apache.dolphinscheduler.plugin.task.api.model.TaskResponse;
 import org.apache.dolphinscheduler.plugin.task.api.parser.TaskOutputParameterParser;
 import org.apache.dolphinscheduler.plugin.task.api.shell.IShellInterceptor;
 import org.apache.dolphinscheduler.plugin.task.api.shell.IShellInterceptorBuilder;
 import org.apache.dolphinscheduler.plugin.task.api.utils.LogUtils;
+import org.apache.dolphinscheduler.plugin.task.api.utils.ParameterUtils;
 import org.apache.dolphinscheduler.plugin.task.api.utils.ProcessUtils;
 import org.apache.dolphinscheduler.plugin.task.api.utils.ShellUtils;
 
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.BufferedReader;
@@ -113,9 +116,19 @@ public abstract class AbstractCommandExecutor {
         if (CollectionUtils.isNotEmpty(ShellUtils.ENV_SOURCE_LIST)) {
             ShellUtils.ENV_SOURCE_LIST.forEach(iShellInterceptorBuilder::appendSystemEnv);
         }
-        // Set custom env
+        // Set custom env, support placeholder replacement (e.g. ${system.project.code})
         if (StringUtils.isNotBlank(taskRequest.getEnvironmentConfig())) {
-            iShellInterceptorBuilder.appendCustomEnvScript(taskRequest.getEnvironmentConfig());
+            String envConfig = taskRequest.getEnvironmentConfig();
+            Map<String, Property> prepareParamsMap = taskRequest.getPrepareParamsMap();
+            if (MapUtils.isNotEmpty(prepareParamsMap)) {
+                Map<String, String> paramsMap = ParameterUtils.convert(prepareParamsMap);
+                envConfig = ParameterUtils.convertParameterPlaceholders(envConfig, paramsMap);
+            }
+            for (String line : envConfig.split("\\r?\\n")) {
+                if (StringUtils.isNotBlank(line)) {
+                    iShellInterceptorBuilder.appendCustomEnvScript(line.trim());
+                }
+            }
         }
         // Set k8s config (This is only work in Linux)
         if (taskRequest.getK8sTaskExecutionContext() != null) {
